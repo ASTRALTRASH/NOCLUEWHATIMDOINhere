@@ -33,7 +33,7 @@ canvas{display:block;border:2px solid #0ff;box-shadow:0 0 16px rgba(0,255,255,0.
 </head>
 <body>
 <div id="hdr">&laquo; CHRONOS ECHO TERMINAL &raquo;</div>
-<div id="api-notice" class="api-notice" style="display:none">API KEY REQUIRED &mdash; Enter your Anthropic API key to enable transmissions</div>
+<div id="api-notice" class="api-notice" style="display:none">API KEY REQUIRED &mdash; Enter your Google AI API key to enable transmissions</div>
 <div id="out"></div>
 <div id="bottom">
   <input id="inp" placeholder="TRANSMIT MESSAGE..." autocomplete="off"/>
@@ -46,14 +46,14 @@ const inp = document.getElementById('inp');
 document.getElementById('btn').onclick = send;
 inp.addEventListener('keydown', e => { if(e.key==='Enter'){e.preventDefault();send();} });
 
-const history = [];
+const history = []; // stores {role, parts} in Gemini format
 
 // Retrieve API key from localStorage or prompt user
 function getApiKey() {
-  let key = localStorage.getItem('chronos_api_key');
+  let key = localStorage.getItem('chronos_gemini_key');
   if (!key) {
-    key = prompt('Enter your Anthropic API key to power the terminal:');
-    if (key) localStorage.setItem('chronos_api_key', key);
+    key = prompt('Enter your Google AI API key to power the terminal:');
+    if (key) localStorage.setItem('chronos_gemini_key', key);
   }
   return key;
 }
@@ -94,7 +94,7 @@ async function send() {
   um.textContent = text;
   out.appendChild(um);
 
-  history.push({ role: 'user', content: text });
+  history.push({ role: 'user', parts: [{ text }] });
 
   // Thinking indicator
   const thinking = document.createElement('div');
@@ -104,19 +104,14 @@ async function send() {
   out.scrollTop = out.scrollHeight;
 
   try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true'
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 1000,
-        system: SYSTEM,
-        messages: history
+        system_instruction: { parts: [{ text: SYSTEM }] },
+        contents: history,
+        generationConfig: { maxOutputTokens: 1000 }
       })
     });
 
@@ -126,16 +121,16 @@ async function send() {
     }
 
     const data = await res.json();
-    const reply = data.content?.[0]?.text || 'SIGNAL LOST.';
+    const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || 'SIGNAL LOST.';
 
-    history.push({ role: 'assistant', content: reply });
+    history.push({ role: 'model', parts: [{ text: reply }] });
 
     thinking.remove();
     renderEchoMessage(reply);
   } catch(e) {
     thinking.textContent = '>>> TRANSMISSION FAILED: ' + e.message;
-    if (e.message.includes('401') || e.message.includes('auth') || e.message.includes('key')) {
-      localStorage.removeItem('chronos_api_key');
+    if (e.message.includes('400') || e.message.includes('403') || e.message.includes('API key')) {
+      localStorage.removeItem('chronos_gemini_key');
     }
   }
 
